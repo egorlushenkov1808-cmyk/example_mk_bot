@@ -4,6 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from database.requests import (
     count_active_registrations_for_session,
+    get_catalog,
     get_categories,
     get_category,
     get_session,
@@ -13,8 +14,8 @@ from database.requests import (
 )
 from keyboards.callbacks import CategoryCb, SessionCb, WorkshopCb
 from keyboards.client_kb import (
+    catalog_kb,
     categories_kb,
-    main_menu_kb,
     no_sessions_kb,
     no_workshops_kb,
     session_detail_kb,
@@ -27,25 +28,56 @@ from utils.message_tracker import remember, send_or_edit
 router = Router()
 
 
+# ─── Главный экран каталога ────────────────────────────────────────────────────
+
 @router.message(F.text == "📅 Записаться на мастер-класс")
-async def show_categories(message: Message, session: AsyncSession) -> None:
-    categories = await get_categories(session)
-    if not categories:
+async def show_catalog(message: Message, session: AsyncSession) -> None:
+    await _render_catalog(message, session)
+
+
+@router.callback_query(F.data == "show_catalog")
+async def show_catalog_cb(callback: CallbackQuery, session: AsyncSession) -> None:
+    catalog = await get_catalog(session)
+    if not catalog:
+        await callback.message.edit_text(
+            "😔 Пока нет доступных мастер-классов. Загляните позже!"
+        )
+        await callback.answer()
+        return
+    text = _catalog_header(catalog)
+    await callback.message.edit_text(text, reply_markup=catalog_kb(catalog))
+    await callback.answer()
+
+
+async def _render_catalog(message: Message, session: AsyncSession) -> None:
+    catalog = await get_catalog(session)
+    if not catalog:
         await send_or_edit(
             message,
-            "К сожалению, сейчас нет доступных мастер-классов. Загляните позже!",
+            "😔 Пока нет доступных мастер-классов. Загляните позже!",
         )
         return
-    await send_or_edit(
-        message,
-        "Выберите категорию мастер-класса:",
-        reply_markup=categories_kb(categories),
+    text = _catalog_header(catalog)
+    await send_or_edit(message, text, reply_markup=catalog_kb(catalog))
+
+
+def _catalog_header(catalog: list[dict]) -> str:
+    return (
+        f"📅 <b>Записаться на мастер-класс</b>\n\n"
+        f"Доступно <b>{len(catalog)}</b> мастер-{'класс' if len(catalog) == 1 else 'класса' if len(catalog) in (2, 3, 4) else 'классов'}. "
+        f"Выберите интересующий:"
     )
 
 
-@router.callback_query(F.data == "main_menu")
-async def back_to_main_menu(callback: CallbackQuery) -> None:
-    await callback.message.edit_reply_markup(reply_markup=None)
+# ─── Фильтр по категориям ─────────────────────────────────────────────────────
+
+@router.callback_query(F.data == "show_categories")
+async def show_categories(callback: CallbackQuery, session: AsyncSession) -> None:
+    categories = await get_categories(session)
+    await callback.message.edit_text(
+        "📂 <b>Выберите категорию:</b>",
+        reply_markup=categories_kb(categories),
+    )
     await callback.answer()
 
 
@@ -53,7 +85,7 @@ async def back_to_main_menu(callback: CallbackQuery) -> None:
 async def back_to_categories(callback: CallbackQuery, session: AsyncSession) -> None:
     categories = await get_categories(session)
     await callback.message.edit_text(
-        "Выберите категорию мастер-класса:",
+        "📂 <b>Выберите категорию:</b>",
         reply_markup=categories_kb(categories),
     )
     await callback.answer()
@@ -81,6 +113,8 @@ async def show_workshops(
     )
     await callback.answer()
 
+
+# ─── Карточка мастер-класса ───────────────────────────────────────────────────
 
 @router.callback_query(WorkshopCb.filter())
 async def show_workshop_detail(
@@ -135,6 +169,8 @@ async def back_to_workshop(callback: CallbackQuery, session: AsyncSession) -> No
     await callback.message.edit_text(text, reply_markup=kb)
     await callback.answer()
 
+
+# ─── Карточка сеанса ──────────────────────────────────────────────────────────
 
 @router.callback_query(SessionCb.filter())
 async def show_session_detail(

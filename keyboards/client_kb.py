@@ -28,11 +28,30 @@ def remove_kb() -> ReplyKeyboardRemove:
     return ReplyKeyboardRemove()
 
 
+def catalog_kb(catalog: list[dict]) -> InlineKeyboardMarkup:
+    """Список МК с ближайшими датами — главный экран каталога."""
+    builder = InlineKeyboardBuilder()
+    for item in catalog:
+        wsh = item["workshop"]
+        ses = item["nearest_session"]
+        free = item["free"]
+        total = item["total_sessions"]
+        date_str = format_date_short(ses.date)
+        time_str = format_time(ses.time)
+        free_label = f"{free} мест" if free > 1 else ("1 место" if free == 1 else "мест нет")
+        sessions_label = f" (+{total - 1} ещё)" if total > 1 else ""
+        label = f"{wsh.category.emoji} {wsh.title}  ·  {date_str} {time_str}  ·  {free_label}{sessions_label}"
+        builder.button(text=label, callback_data=WorkshopCb(id=wsh.id))
+    builder.button(text="📂 Фильтр по категориям", callback_data="show_categories")
+    builder.adjust(1)
+    return builder.as_markup()
+
+
 def categories_kb(categories: list[Category]) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     for cat in categories:
         builder.button(text=f"{cat.emoji} {cat.name}", callback_data=CategoryCb(id=cat.id))
-    builder.button(text="↩️ В меню", callback_data="main_menu")
+    builder.button(text="↩️ Назад к списку МК", callback_data="show_catalog")
     builder.adjust(1)
     return builder.as_markup()
 
@@ -42,6 +61,7 @@ def workshops_kb(workshops: list[Workshop]) -> InlineKeyboardMarkup:
     for wsh in workshops:
         builder.button(text=f"🎭 {wsh.title}", callback_data=WorkshopCb(id=wsh.id))
     builder.button(text="↩️ Назад к категориям", callback_data="back_to_categories")
+    builder.button(text="🏠 Все мастер-классы", callback_data="show_catalog")
     builder.adjust(1)
     return builder.as_markup()
 
@@ -149,5 +169,6 @@ def no_workshops_kb() -> InlineKeyboardMarkup:
     """Кнопка когда в категории нет мастер-классов."""
     builder = InlineKeyboardBuilder()
     builder.button(text="↩️ К категориям", callback_data="back_to_categories")
+    builder.button(text="🏠 Все мастер-классы", callback_data="show_catalog")
     builder.adjust(1)
     return builder.as_markup()

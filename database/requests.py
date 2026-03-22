@@ -165,6 +165,30 @@ async def update_workshop_photo(
 
 # ─── СЕАНСЫ ───────────────────────────────────────────────────────────────────
 
+async def get_catalog(db: AsyncSession) -> list[dict]:
+    """
+    Возвращает список МК у которых есть предстоящие сеансы.
+    Для каждого МК — ближайший сеанс и количество свободных мест.
+    Отсортировано по дате ближайшего сеанса.
+    """
+    sessions = await get_upcoming_sessions(db)
+    seen: dict[int, dict] = {}
+    for ses in sessions:
+        wsh_id = ses.workshop_id
+        if wsh_id not in seen:
+            booked = await count_active_registrations_for_session(db, ses.id)
+            free = max(0, ses.max_participants - booked)
+            seen[wsh_id] = {
+                "workshop": ses.workshop,
+                "nearest_session": ses,
+                "free": free,
+                "total_sessions": 1,
+            }
+        else:
+            seen[wsh_id]["total_sessions"] += 1
+    return list(seen.values())
+
+
 async def get_upcoming_sessions(db: AsyncSession) -> list[Session]:
     result = await db.execute(
         select(Session).where(
