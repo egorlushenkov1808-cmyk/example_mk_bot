@@ -102,6 +102,10 @@ async def process_phone_contact(
 @router.message(BookingStates.waiting_phone, F.text == "❌ Отмена")
 async def cancel_booking(message: Message, state: FSMContext) -> None:
     await state.clear()
+    try:
+        await message.delete()
+    except Exception:
+        pass
     await message.answer("Запись отменена.", reply_markup=main_menu_kb())
 
 

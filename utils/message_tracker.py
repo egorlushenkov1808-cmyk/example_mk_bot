@@ -1,6 +1,8 @@
 """
 Хранит ID последнего бот-сообщения для каждого пользователя.
-Позволяет редактировать его вместо отправки нового.
+При ответе на кнопку главного меню:
+  1. Удаляет сообщение пользователя (нажатие кнопки)
+  2. Редактирует предыдущее бот-сообщение вместо отправки нового
 """
 from aiogram.types import Message
 
@@ -20,14 +22,16 @@ async def send_or_edit(
     text: str,
     reply_markup=None,
 ) -> None:
-    """
-    Пытается отредактировать предыдущее сообщение бота.
-    Если не получается (устарело, содержит фото и т.д.) — отправляет новое.
-    Всегда обновляет трекер.
-    """
     user_id = message.from_user.id
-    last_id = _last.get(user_id)
 
+    # Удаляем сообщение пользователя (кнопку которую он нажал)
+    try:
+        await message.delete()
+    except Exception:
+        pass
+
+    # Пробуем отредактировать предыдущее бот-сообщение
+    last_id = _last.get(user_id)
     if last_id:
         try:
             await message.bot.edit_message_text(
@@ -38,7 +42,7 @@ async def send_or_edit(
             )
             return
         except Exception:
-            pass  # Сообщение устарело или нельзя редактировать
+            pass  # Сообщение устарело или удалено — отправим новое
 
     msg = await message.answer(text, reply_markup=reply_markup)
     remember(user_id, msg.message_id)
