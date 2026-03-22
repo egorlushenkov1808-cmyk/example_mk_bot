@@ -124,50 +124,13 @@ async def show_workshop_detail(
     if not workshop:
         await callback.answer("Мастер-класс не найден.", show_alert=True)
         return
-
-    sessions = await get_sessions_by_workshop(session, workshop.id)
-    text = _workshop_text(workshop)
-
-    if not sessions:
-        text += "\n⚠️ Ближайших сеансов пока нет. Следите за обновлениями!"
-        kb = no_sessions_kb(workshop.category_id)
-    else:
-        free_counts = await _calc_free(session, sessions)
-        available = sum(1 for v in free_counts.values() if v > 0)
-        text += f"\n📅 Доступных сеансов: <b>{available} из {len(sessions)}</b>"
-        kb = sessions_kb(sessions, workshop.id, free_counts)
-
-    if workshop.photo_file_id:
-        try:
-            await callback.message.delete()
-            sent = await callback.message.answer_photo(
-                photo=workshop.photo_file_id, caption=text, reply_markup=kb
-            )
-            remember(callback.from_user.id, sent.message_id)
-        except Exception:
-            await callback.message.edit_text(text, reply_markup=kb)
-    else:
-        await callback.message.edit_text(text, reply_markup=kb)
-
-    await callback.answer()
+    await _render_workshop_detail(callback, session, workshop.id)
 
 
 @router.callback_query(F.data.startswith("back_to_wsh:"))
 async def back_to_workshop(callback: CallbackQuery, session: AsyncSession) -> None:
     workshop_id = int(callback.data.split(":")[1])
-    workshop = await get_workshop(session, workshop_id)
-    sessions = await get_sessions_by_workshop(session, workshop_id)
-    free_counts = await _calc_free(session, sessions)
-
-    text = _workshop_text(workshop)
-    if sessions:
-        kb = sessions_kb(sessions, workshop.id, free_counts)
-    else:
-        text += "\n⚠️ Ближайших сеансов нет."
-        kb = no_sessions_kb(workshop.category_id)
-
-    await callback.message.edit_text(text, reply_markup=kb)
-    await callback.answer()
+    await _render_workshop_detail(callback, session, workshop_id)
 
 
 # ─── Карточка сеанса ──────────────────────────────────────────────────────────
@@ -206,16 +169,9 @@ async def show_session_detail(
 
 @router.callback_query(F.data.startswith("back_to_ses:"))
 async def back_to_sessions(callback: CallbackQuery, session: AsyncSession) -> None:
+    # Перенаправляем на карточку МК — отдельный экран «список сеансов» убран
     workshop_id = int(callback.data.split(":")[1])
-    workshop = await get_workshop(session, workshop_id)
-    sessions = await get_sessions_by_workshop(session, workshop_id)
-    free_counts = await _calc_free(session, sessions)
-
-    await callback.message.edit_text(
-        f"🎭 <b>{workshop.title}</b>\n\nВыберите удобный сеанс:",
-        reply_markup=sessions_kb(sessions, workshop_id, free_counts),
-    )
-    await callback.answer()
+    await _render_workshop_detail(callback, session, workshop_id)
 
 
 @router.callback_query(F.data == "no_spots")
@@ -224,6 +180,39 @@ async def no_spots(callback: CallbackQuery) -> None:
 
 
 # ─── helpers ──────────────────────────────────────────────────────────────────
+
+async def _render_workshop_detail(
+    callback: CallbackQuery, db, workshop_id: int
+) -> None:
+    """Единая функция рендера карточки МК — используется при входе и при возврате."""
+    workshop = await get_workshop(db, workshop_id)
+    sessions = await get_sessions_by_workshop(db, workshop_id)
+    text = _workshop_text(workshop)
+
+    if not sessions:
+        text += "\n⚠️ Ближайших сеансов пока нет. Следите за обновлениями!"
+        kb = no_sessions_kb(workshop.category_id)
+    else:
+        free_counts = await _calc_free(db, sessions)
+        available = sum(1 for v in free_counts.values() if v > 0)
+        text += f"\n📅 Доступных сеансов: <b>{available} из {len(sessions)}</b>"
+        kb = sessions_kb(sessions, workshop.id, free_counts)
+
+    if workshop.photo_file_id:
+        try:
+            await callback.message.delete()
+            sent = await callback.message.answer_photo(
+                photo=workshop.photo_file_id, caption=text, reply_markup=kb
+            )
+            remember(callback.from_user.id, sent.message_id)
+            await callback.answer()
+            return
+        except Exception:
+            pass
+
+    await callback.message.edit_text(text, reply_markup=kb)
+    await callback.answer()
+
 
 def _workshop_text(workshop) -> str:
     return (

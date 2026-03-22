@@ -69,16 +69,14 @@ def workshops_kb(workshops: list[Workshop]) -> InlineKeyboardMarkup:
 def sessions_kb(
     sessions: list[Session], workshop_id: int, free_counts: dict[int, int]
 ) -> InlineKeyboardMarkup:
+    """Кнопки сеансов — показываются прямо на карточке МК. Назад → в каталог."""
     builder = InlineKeyboardBuilder()
     for ses in sessions:
         free = free_counts.get(ses.id, 0)
         icon = "✅" if free > 0 else "🔴"
         label = f"{icon} {format_date_short(ses.date)} в {format_time(ses.time)} — мест: {free}"
         builder.button(text=label, callback_data=SessionCb(id=ses.id))
-    builder.button(
-        text="↩️ Назад к мастер-классу",
-        callback_data=f"back_to_wsh:{workshop_id}",
-    )
+    builder.button(text="↩️ Все мастер-классы", callback_data="show_catalog")
     builder.adjust(1)
     return builder.as_markup()
 
@@ -92,8 +90,8 @@ def session_detail_kb(
     else:
         builder.button(text="❌ Мест нет", callback_data="no_spots")
     builder.button(
-        text="↩️ К выбору даты",
-        callback_data=f"back_to_ses:{workshop_id}",
+        text="↩️ Назад к мастер-классу",
+        callback_data=f"back_to_wsh:{workshop_id}",
     )
     builder.adjust(1)
     return builder.as_markup()
