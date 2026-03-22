@@ -2,7 +2,7 @@
 from datetime import date
 from typing import Optional
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database.models import Admin, Category, Registration, Session, User, Workshop
@@ -69,6 +69,38 @@ async def get_categories(db: AsyncSession) -> list[Category]:
 async def get_category(db: AsyncSession, category_id: int) -> Optional[Category]:
     result = await db.execute(select(Category).where(Category.id == category_id))
     return result.scalar_one_or_none()
+
+
+async def create_category(db: AsyncSession, name: str, emoji: str) -> Category:
+    cat = Category(name=name, emoji=emoji)
+    db.add(cat)
+    await db.commit()
+    await db.refresh(cat)
+    return cat
+
+
+async def update_category(
+    db: AsyncSession, category_id: int, name: str, emoji: str
+) -> None:
+    await db.execute(
+        update(Category)
+        .where(Category.id == category_id)
+        .values(name=name, emoji=emoji)
+    )
+    await db.commit()
+
+
+async def delete_category(db: AsyncSession, category_id: int) -> bool:
+    """Удаляет категорию. Возвращает False если есть привязанные МК."""
+    result = await db.execute(
+        select(func.count(Workshop.id)).where(Workshop.category_id == category_id)
+    )
+    count = result.scalar() or 0
+    if count > 0:
+        return False
+    await db.execute(delete(Category).where(Category.id == category_id))
+    await db.commit()
+    return True
 
 
 # ─── МАСТЕР-КЛАССЫ ────────────────────────────────────────────────────────────

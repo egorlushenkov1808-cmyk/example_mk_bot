@@ -15,6 +15,7 @@ from keyboards.callbacks import BookCb
 from keyboards.client_kb import main_menu_kb, remove_kb, share_phone_kb
 from states.states import BookingStates
 from utils.helpers import format_date_ru, format_time, normalize_phone
+from utils.message_tracker import remember
 
 router = Router()
 
@@ -134,7 +135,7 @@ async def _finish_booking(
         phone=phone,
     )
 
-    await message.answer(
+    msg = await message.answer(
         f"✅ <b>Вы успешно записаны!</b>\n\n"
         f"🎭 {data['workshop_title']}\n"
         f"📅 {data['session_date']} в {data['session_time']}\n"
@@ -144,3 +145,4 @@ async def _finish_booking(
         f"Ждём вас! Посмотреть запись: раздел <b>«📋 Мои записи»</b>.",
         reply_markup=main_menu_kb(),
     )
+    remember(message.from_user.id, msg.message_id)

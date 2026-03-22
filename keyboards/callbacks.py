@@ -47,3 +47,8 @@ class BroadcastTargetCb(CallbackData, prefix="bcast"):
 class AttendCb(CallbackData, prefix="attend"):
     reg_id: int
     value: int  # 1 — был, 0 — не был
+
+
+class CategoryMgmtCb(CallbackData, prefix="cat_mgmt"):
+    id: int
+    action: str  # edit | delete | confirm_delete

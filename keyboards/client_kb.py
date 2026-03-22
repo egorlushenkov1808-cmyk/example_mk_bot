@@ -10,13 +10,17 @@ from keyboards.callbacks import (
 from utils.helpers import format_date_short, format_time, format_price
 
 
-def main_menu_kb() -> ReplyKeyboardMarkup:
+def main_menu_kb(is_admin: bool = False) -> ReplyKeyboardMarkup:
     builder = ReplyKeyboardBuilder()
     builder.button(text="📅 Записаться на мастер-класс")
     builder.button(text="📋 Мои записи")
     builder.button(text="ℹ️ О нас")
     builder.button(text="📞 Контакты")
-    builder.adjust(2)
+    if is_admin:
+        builder.button(text="🔧 Панель администратора")
+        builder.adjust(2, 2, 1)
+    else:
+        builder.adjust(2)
     return builder.as_markup(resize_keyboard=True)
 
 
@@ -128,5 +132,22 @@ def about_menu_kb() -> InlineKeyboardMarkup:
 def back_to_about_kb() -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     builder.button(text="↩️ Назад", callback_data="about_menu")
+    builder.adjust(1)
+    return builder.as_markup()
+
+
+def no_sessions_kb(category_id: int) -> InlineKeyboardMarkup:
+    """Кнопки когда у МК нет доступных сеансов."""
+    builder = InlineKeyboardBuilder()
+    builder.button(text="↩️ Назад к мастер-классам", callback_data=CategoryCb(id=category_id))
+    builder.button(text="↩️ К категориям", callback_data="back_to_categories")
+    builder.adjust(1)
+    return builder.as_markup()
+
+
+def no_workshops_kb() -> InlineKeyboardMarkup:
+    """Кнопка когда в категории нет мастер-классов."""
+    builder = InlineKeyboardBuilder()
+    builder.button(text="↩️ К категориям", callback_data="back_to_categories")
     builder.adjust(1)
     return builder.as_markup()

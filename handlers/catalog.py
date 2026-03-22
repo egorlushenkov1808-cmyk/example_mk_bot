@@ -14,12 +14,15 @@ from database.requests import (
 from keyboards.callbacks import CategoryCb, SessionCb, WorkshopCb
 from keyboards.client_kb import (
     categories_kb,
+    main_menu_kb,
+    no_sessions_kb,
+    no_workshops_kb,
     session_detail_kb,
     sessions_kb,
     workshops_kb,
-    main_menu_kb,
 )
-from utils.helpers import format_date_ru, format_price, format_duration, format_time
+from utils.helpers import format_date_ru, format_duration, format_price, format_time
+from utils.message_tracker import remember, send_or_edit
 
 router = Router()
 
@@ -28,15 +31,21 @@ router = Router()
 async def show_categories(message: Message, session: AsyncSession) -> None:
     categories = await get_categories(session)
     if not categories:
-        await message.answer("К сожалению, сейчас нет доступных мастер-классов. Загляните позже!")
+        await send_or_edit(
+            message,
+            "К сожалению, сейчас нет доступных мастер-классов. Загляните позже!",
+        )
         return
-    await message.answer("Выберите категорию мастер-класса:", reply_markup=categories_kb(categories))
+    await send_or_edit(
+        message,
+        "Выберите категорию мастер-класса:",
+        reply_markup=categories_kb(categories),
+    )
 
 
 @router.callback_query(F.data == "main_menu")
 async def back_to_main_menu(callback: CallbackQuery) -> None:
     await callback.message.edit_reply_markup(reply_markup=None)
-    await callback.message.answer("Главное меню:", reply_markup=main_menu_kb())
     await callback.answer()
 
 
@@ -58,7 +67,12 @@ async def show_workshops(
     workshops = await get_workshops_by_category(session, callback_data.id)
 
     if not workshops:
-        await callback.answer("В этой категории пока нет мастер-классов.", show_alert=True)
+        await callback.message.edit_text(
+            f"{category.emoji} <b>{category.name}</b>\n\n"
+            "В этой категории пока нет мастер-классов.",
+            reply_markup=no_workshops_kb(),
+        )
+        await callback.answer()
         return
 
     await callback.message.edit_text(
@@ -78,23 +92,13 @@ async def show_workshop_detail(
         return
 
     sessions = await get_sessions_by_workshop(session, workshop.id)
-
-    text = (
-        f"🎭 <b>{workshop.title}</b>\n\n"
-        f"📝 {workshop.description}\n\n"
-        f"👨‍🎨 Мастер: <b>{workshop.master_name or 'уточняется'}</b>\n"
-        f"💰 Стоимость: <b>{format_price(workshop.price)}</b>\n"
-        f"⏱ Длительность: <b>{format_duration(workshop.duration_minutes)}</b>\n"
-    )
+    text = _workshop_text(workshop)
 
     if not sessions:
         text += "\n⚠️ Ближайших сеансов пока нет. Следите за обновлениями!"
-        kb = None
+        kb = no_sessions_kb(workshop.category_id)
     else:
-        free_counts: dict[int, int] = {}
-        for ses in sessions:
-            booked = await count_active_registrations_for_session(session, ses.id)
-            free_counts[ses.id] = max(0, ses.max_participants - booked)
+        free_counts = await _calc_free(session, sessions)
         available = sum(1 for v in free_counts.values() if v > 0)
         text += f"\n📅 Доступных сеансов: <b>{available} из {len(sessions)}</b>"
         kb = sessions_kb(sessions, workshop.id, free_counts)
@@ -102,11 +106,10 @@ async def show_workshop_detail(
     if workshop.photo_file_id:
         try:
             await callback.message.delete()
-            await callback.message.answer_photo(
-                photo=workshop.photo_file_id,
-                caption=text,
-                reply_markup=kb,
+            sent = await callback.message.answer_photo(
+                photo=workshop.photo_file_id, caption=text, reply_markup=kb
             )
+            remember(callback.from_user.id, sent.message_id)
         except Exception:
             await callback.message.edit_text(text, reply_markup=kb)
     else:
@@ -120,23 +123,14 @@ async def back_to_workshop(callback: CallbackQuery, session: AsyncSession) -> No
     workshop_id = int(callback.data.split(":")[1])
     workshop = await get_workshop(session, workshop_id)
     sessions = await get_sessions_by_workshop(session, workshop_id)
+    free_counts = await _calc_free(session, sessions)
 
-    free_counts: dict[int, int] = {}
-    for ses in sessions:
-        booked = await count_active_registrations_for_session(session, ses.id)
-        free_counts[ses.id] = max(0, ses.max_participants - booked)
-
-    text = (
-        f"🎭 <b>{workshop.title}</b>\n\n"
-        f"📝 {workshop.description}\n\n"
-        f"👨‍🎨 Мастер: <b>{workshop.master_name or 'уточняется'}</b>\n"
-        f"💰 Стоимость: <b>{format_price(workshop.price)}</b>\n"
-        f"⏱ Длительность: <b>{format_duration(workshop.duration_minutes)}</b>\n"
-    )
-
-    kb = sessions_kb(sessions, workshop.id, free_counts) if sessions else None
-    if not sessions:
+    text = _workshop_text(workshop)
+    if sessions:
+        kb = sessions_kb(sessions, workshop.id, free_counts)
+    else:
         text += "\n⚠️ Ближайших сеансов нет."
+        kb = no_sessions_kb(workshop.category_id)
 
     await callback.message.edit_text(text, reply_markup=kb)
     await callback.answer()
@@ -161,11 +155,11 @@ async def show_session_detail(
         f"📍 Место: <b>{ses.location or 'уточняется'}</b>\n"
         f"👥 Свободных мест: <b>{free}</b> из {ses.max_participants}\n\n"
     )
-
-    if free > 0:
-        text += "Нажмите <b>«Записаться»</b>, чтобы забронировать место."
-    else:
-        text += "⚠️ К сожалению, <b>все места заняты</b>."
+    text += (
+        "Нажмите <b>«Записаться»</b>, чтобы забронировать место."
+        if free > 0
+        else "⚠️ К сожалению, <b>все места заняты</b>."
+    )
 
     await callback.message.edit_text(
         text,
@@ -179,15 +173,11 @@ async def back_to_sessions(callback: CallbackQuery, session: AsyncSession) -> No
     workshop_id = int(callback.data.split(":")[1])
     workshop = await get_workshop(session, workshop_id)
     sessions = await get_sessions_by_workshop(session, workshop_id)
+    free_counts = await _calc_free(session, sessions)
 
-    free_counts: dict[int, int] = {}
-    for ses in sessions:
-        booked = await count_active_registrations_for_session(session, ses.id)
-        free_counts[ses.id] = max(0, ses.max_participants - booked)
-
-    text = f"🎭 <b>{workshop.title}</b>\n\nВыберите удобный сеанс:"
     await callback.message.edit_text(
-        text, reply_markup=sessions_kb(sessions, workshop_id, free_counts)
+        f"🎭 <b>{workshop.title}</b>\n\nВыберите удобный сеанс:",
+        reply_markup=sessions_kb(sessions, workshop_id, free_counts),
     )
     await callback.answer()
 
@@ -195,3 +185,23 @@ async def back_to_sessions(callback: CallbackQuery, session: AsyncSession) -> No
 @router.callback_query(F.data == "no_spots")
 async def no_spots(callback: CallbackQuery) -> None:
     await callback.answer("Места на этот сеанс закончились.", show_alert=True)
+
+
+# ─── helpers ──────────────────────────────────────────────────────────────────
+
+def _workshop_text(workshop) -> str:
+    return (
+        f"🎭 <b>{workshop.title}</b>\n\n"
+        f"📝 {workshop.description}\n\n"
+        f"👨‍🎨 Мастер: <b>{workshop.master_name or 'уточняется'}</b>\n"
+        f"💰 Стоимость: <b>{format_price(workshop.price)}</b>\n"
+        f"⏱ Длительность: <b>{format_duration(workshop.duration_minutes)}</b>\n"
+    )
+
+
+async def _calc_free(session, sessions) -> dict[int, int]:
+    free_counts: dict[int, int] = {}
+    for ses in sessions:
+        booked = await count_active_registrations_for_session(session, ses.id)
+        free_counts[ses.id] = max(0, ses.max_participants - booked)
+    return free_counts

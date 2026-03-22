@@ -2,6 +2,7 @@ from aiogram import F, Router
 from aiogram.types import CallbackQuery, Message
 
 from keyboards.client_kb import about_menu_kb, back_to_about_kb
+from utils.message_tracker import send_or_edit
 
 router = Router()
 
@@ -47,22 +48,17 @@ MASTERS_TEXT = (
 FAQ_TEXT = (
     "❓ <b>Часто задаваемые вопросы</b>\n\n"
     "<b>— Нужно ли брать что-то с собой?</b>\n"
-    "Нет, всё необходимое уже включено в стоимость: "
-    "материалы, инструменты, фартук.\n\n"
+    "Нет, всё необходимое уже включено: материалы, инструменты, фартук.\n\n"
     "<b>— Нужен ли опыт?</b>\n"
-    "Большинство наших мастер-классов рассчитаны на новичков. "
-    "В описании каждого МК указан уровень сложности.\n\n"
+    "Большинство мастер-классов рассчитаны на новичков.\n\n"
     "<b>— Можно ли записать ребёнка?</b>\n"
     "Да, принимаем детей от 6 лет. До 12 лет — в сопровождении взрослого.\n\n"
     "<b>— Что делать с готовым изделием из глины?</b>\n"
-    "Изделия из глины проходят обжиг (3–5 рабочих дней). "
-    "Затем можно забрать или мы доставим.\n\n"
+    "Изделия проходят обжиг 3–5 рабочих дней. Затем можно забрать.\n\n"
     "<b>— Можно ли провести корпоратив?</b>\n"
-    "Да! Организуем мероприятия для компаний от 5 до 30 человек. "
-    "Пишите нам для обсуждения деталей.\n\n"
+    "Да! Организуем мероприятия для компаний от 5 до 30 человек.\n\n"
     "<b>— Можно ли перенести запись?</b>\n"
-    "Да, не позднее чем за 24 часа до начала. "
-    "Напишите нам в поддержку или отмените запись в боте и запишитесь снова."
+    "Да, не позднее чем за 24 часа. Отмените запись в боте и запишитесь снова."
 )
 
 CONTACTS_TEXT = (
@@ -75,14 +71,14 @@ CONTACTS_TEXT = (
     "📸 <b>Instagram:</b> @glinyanye_ruki\n"
     "💬 <b>ВКонтакте:</b> vk.com/glinyanye_ruki\n\n"
     "🚇 <b>Метро:</b> Парк культуры (5 мин. пешком)\n\n"
-    "По любым вопросам пишите нам: @glinyanye_ruki_support"
+    "По вопросам пишите: @glinyanye_ruki_support"
 )
 
 
 @router.message(F.text == "ℹ️ О нас")
 async def show_about(message: Message) -> None:
-    await message.answer(
-        "Выберите интересующий раздел:", reply_markup=about_menu_kb()
+    await send_or_edit(
+        message, "Выберите интересующий раздел:", reply_markup=about_menu_kb()
     )
 
 
@@ -114,4 +110,4 @@ async def about_faq(callback: CallbackQuery) -> None:
 
 @router.message(F.text == "📞 Контакты")
 async def show_contacts(message: Message) -> None:
-    await message.answer(CONTACTS_TEXT)
+    await send_or_edit(message, CONTACTS_TEXT)

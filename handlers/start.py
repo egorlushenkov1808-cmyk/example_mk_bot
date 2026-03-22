@@ -1,10 +1,12 @@
 from aiogram import Router
-from aiogram.filters import CommandStart, Command
+from aiogram.filters import Command, CommandStart
 from aiogram.types import Message
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database.requests import get_or_create_user
+from filters import IsAdmin
 from keyboards.client_kb import main_menu_kb
+from utils.message_tracker import remember
 
 router = Router()
 
@@ -26,7 +28,9 @@ async def cmd_start(message: Message, session: AsyncSession) -> None:
         last_name=message.from_user.last_name,
         username=message.from_user.username,
     )
-    await message.answer(WELCOME_TEXT, reply_markup=main_menu_kb())
+    admin = await IsAdmin()(message, session=session)
+    msg = await message.answer(WELCOME_TEXT, reply_markup=main_menu_kb(is_admin=admin))
+    remember(message.from_user.id, msg.message_id)
 
 
 @router.message(Command("help"))
@@ -37,6 +41,6 @@ async def cmd_help(message: Message) -> None:
         "📋 <b>Мои записи</b> — ваши активные записи\n"
         "ℹ️ <b>О нас</b> — информация о студии, мастерах, FAQ\n"
         "📞 <b>Контакты</b> — адрес, телефон, соцсети\n\n"
-        "По любым вопросам пишите нам: @glinyanye_ruki_bot"
+        "По любым вопросам пишите нам: @glinyanye_ruki_support"
     )
     await message.answer(text)

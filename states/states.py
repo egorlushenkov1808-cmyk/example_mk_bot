@@ -17,6 +17,10 @@ class NewWorkshopStates(StatesGroup):
 
 
 class AddSessionStates(StatesGroup):
+    # Для существующего МК — обновление мастера и цены перед добавлением сеанса
+    waiting_master_update = State()
+    waiting_price_update = State()
+    # Данные сеанса
     waiting_date = State()
     waiting_time = State()
     waiting_location = State()
@@ -27,3 +31,10 @@ class AddSessionStates(StatesGroup):
 class BroadcastStates(StatesGroup):
     waiting_message = State()
     confirming = State()
+
+
+class CategoryStates(StatesGroup):
+    waiting_name = State()
+    waiting_emoji = State()
+    editing_name = State()
+    editing_emoji = State()

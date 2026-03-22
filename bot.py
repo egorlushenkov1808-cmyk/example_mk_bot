@@ -9,7 +9,7 @@ from aiogram.fsm.storage.memory import MemoryStorage
 from config import settings
 from database.db import async_session, init_db
 from handlers import about, booking, catalog, my_bookings, start
-from handlers.admin import add_session, broadcast, clients, manage_sessions, panel, stats
+from handlers.admin import add_session, broadcast, clients, manage_categories, manage_sessions, panel, stats
 from middlewares.db_middleware import DbSessionMiddleware
 
 logger = logging.getLogger(__name__)
@@ -44,6 +44,7 @@ async def main() -> None:
     dp.include_router(add_session.router)
     dp.include_router(manage_sessions.router)
     dp.include_router(clients.router)
+    dp.include_router(manage_categories.router)
     dp.include_router(broadcast.router)
     dp.include_router(stats.router)
 

@@ -4,7 +4,7 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 from database.models import Category, Session, Workshop
 from keyboards.callbacks import (
     AdminCategoryCb, AdminSessionCb, AttendCb,
-    BroadcastTargetCb, WorkshopSelectCb,
+    BroadcastTargetCb, CategoryMgmtCb, WorkshopSelectCb,
 )
 from utils.helpers import format_date_short, format_time
 
@@ -14,8 +14,55 @@ def admin_panel_kb() -> InlineKeyboardMarkup:
     builder.button(text="➕ Добавить сеанс", callback_data="admin_add_session")
     builder.button(text="📋 Расписание сеансов", callback_data="admin_sessions")
     builder.button(text="👥 Записи клиентов", callback_data="admin_clients")
+    builder.button(text="📂 Категории МК", callback_data="admin_categories")
     builder.button(text="📊 Статистика", callback_data="admin_stats")
     builder.button(text="📢 Рассылка", callback_data="admin_broadcast")
+    builder.adjust(1)
+    return builder.as_markup()
+
+
+def categories_mgmt_kb(categories: list) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    for cat in categories:
+        builder.button(
+            text=f"{cat.emoji} {cat.name}",
+            callback_data=CategoryMgmtCb(id=cat.id, action="edit"),
+        )
+    builder.button(text="➕ Добавить категорию", callback_data="admin_add_category")
+    builder.button(text="↩️ Назад", callback_data="admin_panel")
+    builder.adjust(1)
+    return builder.as_markup()
+
+
+def category_detail_kb(category_id: int) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(
+        text="✏️ Изменить название",
+        callback_data=CategoryMgmtCb(id=category_id, action="edit_name"),
+    )
+    builder.button(
+        text="🎭 Изменить эмодзи",
+        callback_data=CategoryMgmtCb(id=category_id, action="edit_emoji"),
+    )
+    builder.button(
+        text="🗑 Удалить",
+        callback_data=CategoryMgmtCb(id=category_id, action="delete"),
+    )
+    builder.button(text="↩️ К категориям", callback_data="admin_categories")
+    builder.adjust(1)
+    return builder.as_markup()
+
+
+def confirm_delete_category_kb(category_id: int) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(
+        text="✅ Да, удалить",
+        callback_data=CategoryMgmtCb(id=category_id, action="confirm_delete"),
+    )
+    builder.button(
+        text="↩️ Отмена",
+        callback_data=CategoryMgmtCb(id=category_id, action="edit"),
+    )
     builder.adjust(1)
     return builder.as_markup()
 

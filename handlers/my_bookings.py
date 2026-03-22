@@ -15,6 +15,7 @@ from keyboards.client_kb import (
     registration_detail_kb,
 )
 from utils.helpers import format_date_ru, format_price, format_time
+from utils.message_tracker import send_or_edit
 
 router = Router()
 
@@ -31,13 +32,15 @@ async def my_bookings(message: Message, session: AsyncSession) -> None:
     registrations = await get_user_registrations(session, user.id)
 
     if not registrations:
-        await message.answer(
+        await send_or_edit(
+            message,
             "У вас пока нет активных записей.\n"
-            "Запишитесь на мастер-класс через раздел <b>«📅 Записаться»</b>!"
+            "Запишитесь на мастер-класс через раздел <b>«📅 Записаться»</b>!",
         )
         return
 
-    await message.answer(
+    await send_or_edit(
+        message,
         f"📋 <b>Ваши записи</b> ({len(registrations)} шт.):\n\nВыберите запись для деталей:",
         reply_markup=my_registrations_kb(registrations),
     )
@@ -93,9 +96,7 @@ async def view_registration(
         f"📱 Телефон: {reg.phone}"
     )
 
-    await callback.message.edit_text(
-        text, reply_markup=registration_detail_kb(reg.id)
-    )
+    await callback.message.edit_text(text, reply_markup=registration_detail_kb(reg.id))
     await callback.answer()
 
 

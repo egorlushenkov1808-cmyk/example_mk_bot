@@ -2,9 +2,10 @@
 Сценарий добавления нового сеанса администратором.
 
 Два пути:
-  A) Выбрать существующий МК → ввести данные сеанса
-  B) Создать новый МК → ввести данные МК → ввести данные сеанса
+  A) Выбрать существующий МК → опционально обновить цену/мастера → ввести данные сеанса
+  B) Создать новый МК → ввести все данные МК → ввести данные сеанса
 """
+import datetime as dt
 from datetime import date
 
 from aiogram import F, Router
@@ -17,7 +18,6 @@ from database.requests import (
     create_workshop,
     get_all_workshops,
     get_categories,
-    get_category,
     get_workshop,
     update_workshop_photo,
 )
@@ -62,7 +62,6 @@ async def workshop_selected(
     session: AsyncSession,
 ) -> None:
     if callback_data.id == 0:
-        # Создаём новый МК
         await state.set_state(NewWorkshopStates.waiting_title)
         await callback.message.edit_text(
             "✨ <b>Новый мастер-класс</b>\n\n"
@@ -70,15 +69,82 @@ async def workshop_selected(
             reply_markup=cancel_admin_kb(),
         )
     else:
-        # Переходим сразу к добавлению сеанса
         workshop = await get_workshop(session, callback_data.id)
         await state.update_data(workshop_id=workshop.id, workshop_title=workshop.title)
-        await state.set_state(AddSessionStates.waiting_date)
+        await state.set_state(AddSessionStates.waiting_master_update)
         await callback.message.edit_text(
-            f"📌 МК: <b>{workshop.title}</b>\n\n"
-            "Введите <b>дату</b> сеанса в формате <code>ДД.ММ.ГГГГ</code>:",
-            reply_markup=cancel_admin_kb(),
+            f"📌 МК: <b>{workshop.title}</b>\n"
+            f"👨‍🎨 Текущий мастер: <b>{workshop.master_name or 'не указан'}</b>\n"
+            f"💰 Текущая цена: <b>{format_price(workshop.price)}</b>\n\n"
+            "Введите <b>новое имя мастера</b> или пропустите:",
+            reply_markup=skip_kb(),
         )
+    await callback.answer()
+
+
+# ─── Обновление данных существующего МК ──────────────────────────────────────
+
+@router.message(AddSessionStates.waiting_master_update)
+async def update_master(message: Message, state: FSMContext, session: AsyncSession) -> None:
+    master = (message.text or "").strip()
+    data = await state.get_data()
+    if master:
+        from sqlalchemy import update as sql_update
+        from database.models import Workshop
+        await session.execute(
+            sql_update(Workshop)
+            .where(Workshop.id == data["workshop_id"])
+            .values(master_name=master)
+        )
+        await session.commit()
+    await state.set_state(AddSessionStates.waiting_price_update)
+    await message.answer(
+        "Введите <b>новую стоимость</b> в рублях или пропустите:",
+        reply_markup=skip_kb(),
+    )
+
+
+@router.callback_query(F.data == "admin_skip", AddSessionStates.waiting_master_update)
+async def skip_master_update(callback: CallbackQuery, state: FSMContext) -> None:
+    await state.set_state(AddSessionStates.waiting_price_update)
+    await callback.message.edit_text(
+        "Введите <b>новую стоимость</b> в рублях или пропустите:",
+        reply_markup=skip_kb(),
+    )
+    await callback.answer()
+
+
+@router.message(AddSessionStates.waiting_price_update)
+async def update_price(message: Message, state: FSMContext, session: AsyncSession) -> None:
+    text = (message.text or "").strip().replace(",", ".").replace(" ", "")
+    data = await state.get_data()
+    try:
+        price = float(text)
+        if price < 0:
+            raise ValueError
+        from sqlalchemy import update as sql_update
+        from database.models import Workshop
+        await session.execute(
+            sql_update(Workshop)
+            .where(Workshop.id == data["workshop_id"])
+            .values(price=price)
+        )
+        await session.commit()
+    except ValueError:
+        await message.answer("Введите корректную сумму или нажмите «Пропустить»:")
+        return
+    await state.set_state(AddSessionStates.waiting_date)
+    await message.answer(
+        "Введите <b>дату</b> сеанса в формате <code>ДД.ММ.ГГГГ</code>:"
+    )
+
+
+@router.callback_query(F.data == "admin_skip", AddSessionStates.waiting_price_update)
+async def skip_price_update(callback: CallbackQuery, state: FSMContext) -> None:
+    await state.set_state(AddSessionStates.waiting_date)
+    await callback.message.edit_text(
+        "Введите <b>дату</b> сеанса в формате <code>ДД.ММ.ГГГГ</code>:"
+    )
     await callback.answer()
 
 
@@ -86,29 +152,24 @@ async def workshop_selected(
 
 @router.message(NewWorkshopStates.waiting_title)
 async def nw_title(message: Message, state: FSMContext) -> None:
-    title = message.text.strip() if message.text else ""
+    title = (message.text or "").strip()
     if len(title) < 3:
         await message.answer("Название слишком короткое. Попробуйте снова:")
         return
     await state.update_data(title=title)
     await state.set_state(NewWorkshopStates.waiting_description)
     await message.answer(
-        "Введите <b>описание</b> мастер-класса (или пропустите):",
+        "Введите <b>описание</b> мастер-класса или пропустите:",
         reply_markup=skip_kb(),
     )
 
 
 @router.message(NewWorkshopStates.waiting_description)
 async def nw_description(message: Message, state: FSMContext, session: AsyncSession) -> None:
-    desc = message.text.strip() if message.text else ""
-    await state.update_data(description=desc)
+    await state.update_data(description=(message.text or "").strip())
     await state.set_state(NewWorkshopStates.waiting_category)
-
     categories = await get_categories(session)
-    await message.answer(
-        "Выберите <b>категорию</b> мастер-класса:",
-        reply_markup=admin_categories_kb(categories),
-    )
+    await message.answer("Выберите <b>категорию</b>:", reply_markup=admin_categories_kb(categories))
 
 
 @router.callback_query(F.data == "admin_skip", NewWorkshopStates.waiting_description)
@@ -119,8 +180,7 @@ async def nw_skip_description(
     await state.set_state(NewWorkshopStates.waiting_category)
     categories = await get_categories(session)
     await callback.message.edit_text(
-        "Выберите <b>категорию</b> мастер-класса:",
-        reply_markup=admin_categories_kb(categories),
+        "Выберите <b>категорию</b>:", reply_markup=admin_categories_kb(categories)
     )
     await callback.answer()
 
@@ -132,20 +192,18 @@ async def nw_category(
     await state.update_data(category_id=callback_data.id)
     await state.set_state(NewWorkshopStates.waiting_master)
     await callback.message.edit_text(
-        "Введите имя <b>мастера</b> (или пропустите):",
-        reply_markup=skip_kb(),
+        "Введите <b>имя мастера</b> или пропустите:", reply_markup=skip_kb()
     )
     await callback.answer()
 
 
 @router.message(NewWorkshopStates.waiting_master)
 async def nw_master(message: Message, state: FSMContext) -> None:
-    master = message.text.strip() if message.text else ""
-    await state.update_data(master_name=master)
+    await state.update_data(master_name=(message.text or "").strip())
     await state.set_state(NewWorkshopStates.waiting_price)
     await message.answer(
         "Введите <b>стоимость</b> в рублях (например: <code>1500</code>).\n"
-        "Для бесплатного МК введите <code>0</code>:"
+        "Для бесплатного введите <code>0</code>:"
     )
 
 
@@ -155,7 +213,7 @@ async def nw_skip_master(callback: CallbackQuery, state: FSMContext) -> None:
     await state.set_state(NewWorkshopStates.waiting_price)
     await callback.message.edit_text(
         "Введите <b>стоимость</b> в рублях (например: <code>1500</code>).\n"
-        "Для бесплатного МК введите <code>0</code>:"
+        "Для бесплатного введите <code>0</code>:"
     )
     await callback.answer()
 
@@ -172,9 +230,7 @@ async def nw_price(message: Message, state: FSMContext) -> None:
         return
     await state.update_data(price=price)
     await state.set_state(NewWorkshopStates.waiting_duration)
-    await message.answer(
-        "Введите <b>длительность</b> в минутах (например: <code>90</code>):"
-    )
+    await message.answer("Введите <b>длительность</b> в минутах (например: <code>90</code>):")
 
 
 @router.message(NewWorkshopStates.waiting_duration)
@@ -197,17 +253,33 @@ async def nw_duration(message: Message, state: FSMContext) -> None:
 
 @router.message(NewWorkshopStates.waiting_photo, F.photo)
 async def nw_photo(message: Message, state: FSMContext, session: AsyncSession) -> None:
-    photo_file_id = message.photo[-1].file_id
-    await state.update_data(photo_file_id=photo_file_id)
+    await state.update_data(photo_file_id=message.photo[-1].file_id)
     await _create_workshop_and_proceed(message, state, session)
 
 
 @router.callback_query(F.data == "admin_skip", NewWorkshopStates.waiting_photo)
-async def nw_skip_photo(
-    callback: CallbackQuery, state: FSMContext, session: AsyncSession
-) -> None:
+async def nw_skip_photo(callback: CallbackQuery, state: FSMContext, session: AsyncSession) -> None:
     await state.update_data(photo_file_id=None)
-    await _create_workshop_and_proceed_cb(callback, state, session)
+    data = await state.get_data()
+    workshop = await create_workshop(
+        db=session,
+        title=data["title"],
+        description=data.get("description", ""),
+        category_id=data["category_id"],
+        master_name=data.get("master_name", ""),
+        price=data.get("price", 0),
+        duration_minutes=data.get("duration_minutes", 90),
+        photo_file_id=None,
+    )
+    await state.update_data(workshop_id=workshop.id, workshop_title=workshop.title)
+    await state.set_state(AddSessionStates.waiting_date)
+    await callback.message.edit_text(
+        f"✅ МК <b>«{workshop.title}»</b> создан!\n\n"
+        "Теперь добавим сеанс.\n\n"
+        "Введите <b>дату</b> в формате <code>ДД.ММ.ГГГГ</code>:",
+        reply_markup=cancel_admin_kb(),
+    )
+    await callback.answer()
 
 
 @router.message(NewWorkshopStates.waiting_photo)
@@ -232,36 +304,11 @@ async def _create_workshop_and_proceed(
     await state.update_data(workshop_id=workshop.id, workshop_title=workshop.title)
     await state.set_state(AddSessionStates.waiting_date)
     await message.answer(
-        f"✅ Мастер-класс <b>«{workshop.title}»</b> создан!\n\n"
-        "Теперь добавим первый сеанс.\n\n"
-        "Введите <b>дату</b> сеанса в формате <code>ДД.ММ.ГГГГ</code>:",
+        f"✅ МК <b>«{workshop.title}»</b> создан!\n\n"
+        "Теперь добавим сеанс.\n\n"
+        "Введите <b>дату</b> в формате <code>ДД.ММ.ГГГГ</code>:",
         reply_markup=cancel_admin_kb(),
     )
-
-
-async def _create_workshop_and_proceed_cb(
-    callback: CallbackQuery, state: FSMContext, session: AsyncSession
-) -> None:
-    data = await state.get_data()
-    workshop = await create_workshop(
-        db=session,
-        title=data["title"],
-        description=data.get("description", ""),
-        category_id=data["category_id"],
-        master_name=data.get("master_name", ""),
-        price=data.get("price", 0),
-        duration_minutes=data.get("duration_minutes", 90),
-        photo_file_id=None,
-    )
-    await state.update_data(workshop_id=workshop.id, workshop_title=workshop.title)
-    await state.set_state(AddSessionStates.waiting_date)
-    await callback.message.edit_text(
-        f"✅ Мастер-класс <b>«{workshop.title}»</b> создан!\n\n"
-        "Теперь добавим первый сеанс.\n\n"
-        "Введите <b>дату</b> сеанса в формате <code>ДД.ММ.ГГГГ</code>:",
-        reply_markup=cancel_admin_kb(),
-    )
-    await callback.answer()
 
 
 # ─── Добавление сеанса: ввод данных ──────────────────────────────────────────
@@ -270,10 +317,7 @@ async def _create_workshop_and_proceed_cb(
 async def session_date(message: Message, state: FSMContext) -> None:
     d = parse_date(message.text or "")
     if not d:
-        await message.answer(
-            "Неверный формат даты. Введите в формате <code>ДД.ММ.ГГГГ</code> "
-            "(например: <code>25.06.2025</code>):"
-        )
+        await message.answer("Неверный формат. Введите дату в формате <code>ДД.ММ.ГГГГ</code>:")
         return
     if d < date.today():
         await message.answer("Дата не может быть в прошлом. Введите актуальную дату:")
@@ -282,7 +326,7 @@ async def session_date(message: Message, state: FSMContext) -> None:
     await state.set_state(AddSessionStates.waiting_time)
     await message.answer(
         f"📅 Дата: <b>{format_date_ru(d)}</b>\n\n"
-        "Введите <b>время начала</b> в формате <code>ЧЧ:ММ</code> (например: <code>14:30</code>):"
+        "Введите <b>время начала</b> в формате <code>ЧЧ:ММ</code>:"
     )
 
 
@@ -290,16 +334,11 @@ async def session_date(message: Message, state: FSMContext) -> None:
 async def session_time(message: Message, state: FSMContext) -> None:
     t = parse_time(message.text or "")
     if not t:
-        await message.answer(
-            "Неверный формат. Введите время в формате <code>ЧЧ:ММ</code> (например: <code>14:30</code>):"
-        )
+        await message.answer("Неверный формат. Введите время в формате <code>ЧЧ:ММ</code>:")
         return
     await state.update_data(session_time=t.isoformat())
     await state.set_state(AddSessionStates.waiting_location)
-    await message.answer(
-        f"🕐 Время: <b>{format_time(t)}</b>\n\n"
-        "Введите <b>адрес/место</b> проведения:"
-    )
+    await message.answer(f"🕐 Время: <b>{format_time(t)}</b>\n\nВведите <b>адрес/место</b> проведения:")
 
 
 @router.message(AddSessionStates.waiting_location)
@@ -332,7 +371,6 @@ async def session_max(message: Message, state: FSMContext) -> None:
     await state.set_state(AddSessionStates.confirming)
 
     session_date = date.fromisoformat(data["session_date"])
-    import datetime as dt
     session_time = dt.time.fromisoformat(data["session_time"])
 
     await message.answer(
@@ -351,7 +389,6 @@ async def session_max(message: Message, state: FSMContext) -> None:
 async def confirm_session(
     callback: CallbackQuery, state: FSMContext, session: AsyncSession
 ) -> None:
-    import datetime as dt
     data = await state.get_data()
     await state.clear()
 
@@ -373,26 +410,6 @@ async def confirm_session(
         f"📅 {format_date_ru(session_date)} в {format_time(session_time)}\n"
         f"📍 {data['location']}\n"
         f"👥 Мест: {data['max_participants']}",
-        reply_markup=admin_panel_kb(),
-    )
-    await callback.answer()
-
-
-@router.callback_query(F.data == "admin_panel", AddSessionStates())
-async def cancel_add_session(callback: CallbackQuery, state: FSMContext) -> None:
-    await state.clear()
-    await callback.message.edit_text(
-        "🔧 <b>Панель администратора</b>\n\nВыберите раздел:",
-        reply_markup=admin_panel_kb(),
-    )
-    await callback.answer()
-
-
-@router.callback_query(F.data == "admin_panel", NewWorkshopStates())
-async def cancel_new_workshop(callback: CallbackQuery, state: FSMContext) -> None:
-    await state.clear()
-    await callback.message.edit_text(
-        "🔧 <b>Панель администратора</b>\n\nВыберите раздел:",
         reply_markup=admin_panel_kb(),
     )
     await callback.answer()
