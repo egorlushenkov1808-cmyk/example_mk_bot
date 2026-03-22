@@ -1,0 +1,132 @@
+from aiogram.types import (
+    InlineKeyboardMarkup, ReplyKeyboardMarkup, ReplyKeyboardRemove,
+)
+from aiogram.utils.keyboard import InlineKeyboardBuilder, ReplyKeyboardBuilder
+
+from database.models import Category, Registration, Session, Workshop
+from keyboards.callbacks import (
+    BookCb, CategoryCb, CancelRegCb, MyRegCb, SessionCb, WorkshopCb,
+)
+from utils.helpers import format_date_short, format_time, format_price
+
+
+def main_menu_kb() -> ReplyKeyboardMarkup:
+    builder = ReplyKeyboardBuilder()
+    builder.button(text="📅 Записаться на мастер-класс")
+    builder.button(text="📋 Мои записи")
+    builder.button(text="ℹ️ О нас")
+    builder.button(text="📞 Контакты")
+    builder.adjust(2)
+    return builder.as_markup(resize_keyboard=True)
+
+
+def remove_kb() -> ReplyKeyboardRemove:
+    return ReplyKeyboardRemove()
+
+
+def categories_kb(categories: list[Category]) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    for cat in categories:
+        builder.button(text=f"{cat.emoji} {cat.name}", callback_data=CategoryCb(id=cat.id))
+    builder.button(text="↩️ В меню", callback_data="main_menu")
+    builder.adjust(1)
+    return builder.as_markup()
+
+
+def workshops_kb(workshops: list[Workshop]) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    for wsh in workshops:
+        builder.button(text=f"🎭 {wsh.title}", callback_data=WorkshopCb(id=wsh.id))
+    builder.button(text="↩️ Назад к категориям", callback_data="back_to_categories")
+    builder.adjust(1)
+    return builder.as_markup()
+
+
+def sessions_kb(
+    sessions: list[Session], workshop_id: int, free_counts: dict[int, int]
+) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    for ses in sessions:
+        free = free_counts.get(ses.id, 0)
+        icon = "✅" if free > 0 else "🔴"
+        label = f"{icon} {format_date_short(ses.date)} в {format_time(ses.time)} — мест: {free}"
+        builder.button(text=label, callback_data=SessionCb(id=ses.id))
+    builder.button(
+        text="↩️ Назад к мастер-классу",
+        callback_data=f"back_to_wsh:{workshop_id}",
+    )
+    builder.adjust(1)
+    return builder.as_markup()
+
+
+def session_detail_kb(
+    session_id: int, workshop_id: int, can_book: bool
+) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    if can_book:
+        builder.button(text="✅ Записаться", callback_data=BookCb(session_id=session_id))
+    else:
+        builder.button(text="❌ Мест нет", callback_data="no_spots")
+    builder.button(
+        text="↩️ К выбору даты",
+        callback_data=f"back_to_ses:{workshop_id}",
+    )
+    builder.adjust(1)
+    return builder.as_markup()
+
+
+def share_phone_kb() -> ReplyKeyboardMarkup:
+    builder = ReplyKeyboardBuilder()
+    builder.button(text="📱 Поделиться номером", request_contact=True)
+    builder.button(text="❌ Отмена")
+    builder.adjust(1)
+    return builder.as_markup(resize_keyboard=True, one_time_keyboard=True)
+
+
+def my_registrations_kb(registrations: list[Registration]) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    for reg in registrations:
+        ses = reg.session
+        wsh = ses.workshop
+        label = f"📌 {wsh.title[:28]} — {format_date_short(ses.date)}"
+        builder.button(text=label, callback_data=MyRegCb(id=reg.id))
+    builder.adjust(1)
+    return builder.as_markup()
+
+
+def registration_detail_kb(registration_id: int) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(
+        text="❌ Отменить запись",
+        callback_data=CancelRegCb(id=registration_id, confirmed=0),
+    )
+    builder.button(text="↩️ Мои записи", callback_data="my_registrations")
+    builder.adjust(1)
+    return builder.as_markup()
+
+
+def cancel_reg_confirm_kb(registration_id: int) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(
+        text="✅ Да, отменить",
+        callback_data=CancelRegCb(id=registration_id, confirmed=1),
+    )
+    builder.button(text="↩️ Не отменять", callback_data=MyRegCb(id=registration_id))
+    builder.adjust(1)
+    return builder.as_markup()
+
+
+def about_menu_kb() -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(text="🏺 О студии", callback_data="about_studio")
+    builder.button(text="👨‍🎨 Наши мастера", callback_data="about_masters")
+    builder.button(text="❓ Частые вопросы", callback_data="about_faq")
+    builder.adjust(1)
+    return builder.as_markup()
+
+
+def back_to_about_kb() -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(text="↩️ Назад", callback_data="about_menu")
+    builder.adjust(1)
+    return builder.as_markup()

@@ -1,0 +1,42 @@
+from aiogram import Router
+from aiogram.filters import CommandStart, Command
+from aiogram.types import Message
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from database.requests import get_or_create_user
+from keyboards.client_kb import main_menu_kb
+
+router = Router()
+
+WELCOME_TEXT = (
+    "👋 Добро пожаловать в <b>Студию «Глиняные руки»</b>!\n\n"
+    "Мы проводим творческие мастер-классы по лепке, росписи, вышивке "
+    "и созданию декора. 🎨\n\n"
+    "Здесь каждый найдёт занятие для души — от новичков до опытных мастеров. "
+    "Выберите раздел ниже 👇"
+)
+
+
+@router.message(CommandStart())
+async def cmd_start(message: Message, session: AsyncSession) -> None:
+    await get_or_create_user(
+        db=session,
+        telegram_id=message.from_user.id,
+        first_name=message.from_user.first_name,
+        last_name=message.from_user.last_name,
+        username=message.from_user.username,
+    )
+    await message.answer(WELCOME_TEXT, reply_markup=main_menu_kb())
+
+
+@router.message(Command("help"))
+async def cmd_help(message: Message) -> None:
+    text = (
+        "📋 <b>Доступные разделы:</b>\n\n"
+        "📅 <b>Записаться на мастер-класс</b> — каталог МК с расписанием\n"
+        "📋 <b>Мои записи</b> — ваши активные записи\n"
+        "ℹ️ <b>О нас</b> — информация о студии, мастерах, FAQ\n"
+        "📞 <b>Контакты</b> — адрес, телефон, соцсети\n\n"
+        "По любым вопросам пишите нам: @glinyanye_ruki_bot"
+    )
+    await message.answer(text)
