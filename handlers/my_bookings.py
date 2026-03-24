@@ -8,14 +8,16 @@ from database.requests import (
     get_registration,
     get_user_registrations,
 )
+from filters import IsAdmin
 from keyboards.callbacks import CancelRegCb, MyRegCb
 from keyboards.client_kb import (
     cancel_reg_confirm_kb,
+    main_menu_kb,
     my_registrations_kb,
     registration_detail_kb,
 )
 from utils.helpers import format_date_ru, format_price, format_time
-from utils.message_tracker import send_or_edit
+from utils.message_tracker import remember, send_or_edit
 
 router = Router()
 
@@ -120,9 +122,16 @@ async def cancel_registration_handler(
         )
     else:
         await cancel_registration(session, reg.id)
-        await callback.message.edit_text(
+        is_admin = await IsAdmin()(callback, session=session)
+        try:
+            await callback.message.delete()
+        except Exception:
+            pass
+        msg = await callback.message.answer(
             "✅ Запись успешно отменена.\n\n"
-            "Если хотите записаться снова — раздел <b>«📅 Записаться»</b>."
+            "Если хотите записаться снова — раздел <b>«📅 Записаться»</b>.",
+            reply_markup=main_menu_kb(is_admin=is_admin),
         )
+        remember(callback.from_user.id, msg.message_id)
 
     await callback.answer()
