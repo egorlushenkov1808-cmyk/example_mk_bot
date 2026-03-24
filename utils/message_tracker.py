@@ -2,8 +2,8 @@
 Хранит ID последнего бот-сообщения для каждого пользователя.
 Стратегия «чистого чата»:
   1. Входящее сообщение пользователя (нажатие кнопки меню) удаляется.
-  2. Предыдущее бот-сообщение редактируется вместо отправки нового.
-  3. Если Telegram говорит "message is not modified" — считаем это успехом.
+  2. Предыдущее бот-сообщение удаляется.
+  3. Новое сообщение отправляется внизу чата.
 """
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import Message
@@ -54,8 +54,8 @@ async def send_or_edit(
 ) -> None:
     """
     Главный помощник для кнопок reply-клавиатуры.
-    Удаляет сообщение пользователя, затем редактирует последнее бот-сообщение.
-    Отправляет новое только если редактирование невозможно.
+    Удаляет сообщение пользователя и предыдущее бот-сообщение,
+    затем отправляет новое внизу чата.
     """
     user_id = message.from_user.id
 
@@ -65,10 +65,14 @@ async def send_or_edit(
     except Exception:
         pass
 
-    # Пробуем отредактировать предыдущее бот-сообщение
-    if await try_edit(message.bot, message.chat.id, user_id, text, reply_markup):
-        return
+    # Удаляем предыдущее бот-сообщение (в т.ч. приветственное)
+    last_id = get_last(user_id)
+    if last_id:
+        try:
+            await message.bot.delete_message(chat_id=message.chat.id, message_id=last_id)
+        except Exception:
+            pass
 
-    # Редактирование не удалось (сообщение удалено или очень старое) — шлём новое
+    # Всегда отправляем новое сообщение внизу чата
     msg = await message.answer(text, reply_markup=reply_markup)
     remember(user_id, msg.message_id)
