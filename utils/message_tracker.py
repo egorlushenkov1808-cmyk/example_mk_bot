@@ -9,6 +9,7 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import Message
 
 _last: dict[int, int] = {}  # telegram_id → message_id
+_menu_anchor: dict[int, int] = {}  # telegram_id → message_id c постоянной reply-клавиатурой
 
 
 def remember(user_id: int, msg_id: int) -> None:
@@ -21,6 +22,14 @@ def get_last(user_id: int) -> int | None:
 
 def forget(user_id: int) -> None:
     _last.pop(user_id, None)
+
+
+def remember_menu_anchor(user_id: int, msg_id: int) -> None:
+    _menu_anchor[user_id] = msg_id
+
+
+def get_menu_anchor(user_id: int) -> int | None:
+    return _menu_anchor.get(user_id)
 
 
 async def try_edit(bot, chat_id: int, user_id: int, text: str, reply_markup=None) -> bool:
